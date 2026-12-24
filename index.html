@@ -68,8 +68,16 @@
       </button>
     </div>
 
-    <!-- TAB 1: FORM INPUT -->
+    <!-- TAB 1: FORM INPUT / EDIT -->
     <div id="tabForm" class="p-4">
+      <!-- Banner Mode Edit -->
+      <div id="editBanner" class="hidden mb-3 bg-amber-50 border border-amber-300 text-amber-800 px-4 py-3 rounded-xl flex items-center justify-between text-xs">
+        <span><strong>Mode Edit:</strong> Memperbarui laporan lama. Foto, lokasi & TTD opsional jika tidak diubah.</span>
+        <button type="button" id="btnBatalEdit" class="ml-2 bg-amber-200 hover:bg-amber-300 font-bold px-2.5 py-1 rounded-lg">
+          Batal
+        </button>
+      </div>
+
       <div class="bg-white rounded-2xl shadow-md p-5">
         <form id="absenForm" class="space-y-4">
           <div class="grid grid-cols-2 gap-3">
@@ -123,8 +131,8 @@
 
           <!-- Foto Bukti -->
           <div>
-            <label class="block text-sm font-medium text-slate-700 mb-1">Foto Bukti Mengajar</label>
-            <input type="file" id="fotoInput" accept="image/*" capture="environment" required
+            <label class="block text-sm font-medium text-slate-700 mb-1">Foto Bukti Mengajar <span id="lblFotoOpt" class="hidden text-xs text-amber-600">(kosongkan jika tidak ganti)</span></label>
+            <input type="file" id="fotoInput" accept="image/*" capture="environment"
               class="w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
             <img id="fotoPreview" class="hidden mt-3 w-full max-h-48 object-cover rounded-lg border border-slate-200" alt="Preview Foto">
             <p id="fotoStatus" class="text-xs text-slate-500 mt-1"></p>
@@ -133,7 +141,7 @@
           <!-- Lokasi GPS -->
           <div class="bg-slate-50 p-3 rounded-lg border border-slate-200">
             <div class="flex items-center justify-between">
-              <span class="text-sm font-medium text-slate-700">Titik Lokasi (Maps)</span>
+              <span class="text-sm font-medium text-slate-700">Titik Lokasi (Maps) <span id="lblLocOpt" class="hidden text-xs text-amber-600">(opsional saat edit)</span></span>
               <button type="button" id="btnLokasi"
                 class="text-xs bg-blue-100 text-blue-700 font-semibold px-3 py-1.5 rounded-lg hover:bg-blue-200">
                 Ambil Lokasi
@@ -147,7 +155,7 @@
           <!-- Tanda Tangan Siswa -->
           <div>
             <div class="flex items-center justify-between mb-1">
-              <label class="block text-sm font-medium text-slate-700">Tanda Tangan Siswa / Ortu</label>
+              <label class="block text-sm font-medium text-slate-700">Tanda Tangan Siswa / Ortu <span id="lblTtdOpt" class="hidden text-xs text-amber-600">(kosongkan jika tidak ganti)</span></label>
               <button type="button" id="btnClearTtd" class="text-xs text-red-600 font-medium hover:underline">
                 Hapus Ulang
               </button>
@@ -183,7 +191,7 @@
 
   <script>
     // =======================================================
-    // PENGATURAN UTAMA (GANTI DENGAN DATA BARU ANDA)
+    // PENGATURAN UTAMA (SUDAH DISESUAIKAN DENGAN DATA ANDA)
     // =======================================================
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxIDaX4i_YXAPp-aUTZldkm2M7ANs-_BrFfXRA1LHATPDXqrWUzpSiE49KB-HJ9Ury2/exec";
     const NAMA_BIMBEL = "BIMBINGAN ALSYAZANI";
@@ -195,6 +203,8 @@
     document.getElementById("appLogo").src = LOGO_BIMBEL_URL;
 
     let currentTutorName = "";
+    let riwayatDataCache = [];
+    let editingRowNumber = null;
     let compressedFotoBase64 = "";
     let isDrawing = false;
     let hasSigned = false;
@@ -218,21 +228,74 @@
     const tabForm = document.getElementById("tabForm");
     const tabRiwayat = document.getElementById("tabRiwayat");
 
-    tabBtnForm.addEventListener("click", () => {
+    function bukaTabForm() {
       tabForm.classList.remove("hidden");
       tabRiwayat.classList.add("hidden");
       tabBtnForm.className = "flex-1 py-3 text-sm font-semibold text-blue-600 border-b-2 border-blue-600";
       tabBtnRiwayat.className = "flex-1 py-3 text-sm font-semibold text-slate-500 border-b-2 border-transparent";
       setTimeout(resizeCanvas, 50);
-    });
+    }
 
-    tabBtnRiwayat.addEventListener("click", () => {
+    function bukaTabRiwayat() {
       tabForm.classList.add("hidden");
       tabRiwayat.classList.remove("hidden");
       tabBtnRiwayat.className = "flex-1 py-3 text-sm font-semibold text-blue-600 border-b-2 border-blue-600";
       tabBtnForm.className = "flex-1 py-3 text-sm font-semibold text-slate-500 border-b-2 border-transparent";
       loadRiwayat();
-    });
+    }
+
+    tabBtnForm.addEventListener("click", bukaTabForm);
+    tabBtnRiwayat.addEventListener("click", bukaTabRiwayat);
+
+    // --- MODE EDIT ---
+    function resetKeModeBaru() {
+      editingRowNumber = null;
+      document.getElementById("editBanner").classList.add("hidden");
+      document.getElementById("lblFotoOpt").classList.add("hidden");
+      document.getElementById("lblLocOpt").classList.add("hidden");
+      document.getElementById("lblTtdOpt").classList.add("hidden");
+      document.getElementById("btnSubmit").textContent = "Kirim Laporan";
+      document.getElementById("btnSubmit").className = "w-full bg-blue-600 text-white font-semibold py-3 rounded-xl hover:bg-blue-700 transition disabled:bg-slate-400";
+      document.getElementById("absenForm").reset();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      document.getElementById("fotoPreview").classList.add("hidden");
+      document.getElementById("fotoStatus").textContent = "";
+      document.getElementById("lokasiStatus").textContent = "Belum ada lokasi. Klik tombol di atas.";
+      document.getElementById("lokasiStatus").className = "text-xs text-slate-500 mt-2";
+      document.getElementById("latitude").value = "";
+      document.getElementById("longitude").value = "";
+      compressedFotoBase64 = "";
+      hasSigned = false;
+    }
+
+    document.getElementById("btnBatalEdit").addEventListener("click", resetKeModeBaru);
+
+    window.mulaiEdit = function(rowNumber) {
+      const row = riwayatDataCache.find(r => r.rowNumber === rowNumber);
+      if (!row) return;
+
+      editingRowNumber = row.rowNumber;
+      document.getElementById("pertemuanKe").value = row.pertemuanKe || "";
+      document.getElementById("tanggal").value = row.tanggal || "";
+      document.getElementById("waktu").value = row.waktu || "";
+      document.getElementById("namaSiswa").value = row.namaSiswa || "";
+      document.getElementById("mapel").value = row.mapel || "";
+      document.getElementById("materi").value = row.materi || "";
+      document.getElementById("uraianMateri").value = row.uraianMateri || "";
+      document.getElementById("keterangan").value = row.keterangan || "";
+
+      document.getElementById("editBanner").classList.remove("hidden");
+      document.getElementById("lblFotoOpt").classList.remove("hidden");
+      document.getElementById("lblLocOpt").classList.remove("hidden");
+      document.getElementById("lblTtdOpt").classList.remove("hidden");
+      document.getElementById("lokasiStatus").textContent = "Menggunakan lokasi sebelumnya (opsional untuk diperbarui).";
+      document.getElementById("btnSubmit").textContent = "Simpan Perubahan";
+      document.getElementById("btnSubmit").className = "w-full bg-amber-600 text-white font-semibold py-3 rounded-xl hover:bg-amber-700 transition disabled:bg-slate-400";
+      document.getElementById("notifBox").classList.add("hidden");
+
+      bukaTabForm();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
 
     // --- LOGIN ---
     document.getElementById("loginForm").addEventListener("submit", async (e) => {
@@ -276,8 +339,8 @@
 
     document.getElementById("btnLogout").addEventListener("click", () => {
       currentTutorName = "";
+      resetKeModeBaru();
       document.getElementById("loginForm").reset();
-      document.getElementById("absenForm").reset();
       document.getElementById("appSection").classList.add("hidden");
       document.getElementById("loginSection").classList.remove("hidden");
     });
@@ -293,10 +356,12 @@
         const result = await res.json();
 
         if (result.status !== "success" || !result.data.length) {
+          riwayatDataCache = [];
           container.innerHTML = `<p class="text-sm text-center text-slate-500 py-8">Belum ada riwayat laporan yang Anda kirim.</p>`;
           return;
         }
 
+        riwayatDataCache = result.data;
         container.innerHTML = result.data.map(row => `
           <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-2">
             <div class="flex items-start justify-between">
@@ -313,10 +378,16 @@
               <p class="mt-1"><strong>Uraian:</strong> ${row.uraianMateri || "-"}</p>
               ${row.keterangan ? `<p class="mt-1"><strong>Ket:</strong> ${row.keterangan}</p>` : ""}
             </div>
-            <div class="flex gap-2 pt-1">
-              ${row.linkMaps ? `<a href="${row.linkMaps}" target="_blank" class="text-xs bg-green-100 text-green-700 font-semibold px-2.5 py-1 rounded">Maps</a>` : ""}
-              ${row.linkTtd ? `<a href="${row.linkTtd}" target="_blank" class="text-xs bg-blue-100 text-blue-700 font-semibold px-2.5 py-1 rounded">TTD</a>` : ""}
-              ${row.linkFoto ? `<a href="${row.linkFoto}" target="_blank" class="text-xs bg-amber-100 text-amber-700 font-semibold px-2.5 py-1 rounded">Foto</a>` : ""}
+            <div class="flex items-center justify-between pt-1">
+              <div class="flex gap-1.5">
+                ${row.linkMaps ? `<a href="${row.linkMaps}" target="_blank" class="text-xs bg-green-100 text-green-700 font-semibold px-2.5 py-1 rounded">Maps</a>` : ""}
+                ${row.linkTtd ? `<a href="${row.linkTtd}" target="_blank" class="text-xs bg-blue-100 text-blue-700 font-semibold px-2.5 py-1 rounded">TTD</a>` : ""}
+                ${row.linkFoto ? `<a href="${row.linkFoto}" target="_blank" class="text-xs bg-amber-100 text-amber-700 font-semibold px-2.5 py-1 rounded">Foto</a>` : ""}
+              </div>
+              <button type="button" onclick="mulaiEdit(${row.rowNumber})"
+                class="text-xs bg-slate-800 hover:bg-slate-900 text-white font-semibold px-3 py-1 rounded">
+                Edit
+              </button>
             </div>
           </div>
         `).join("");
@@ -420,20 +491,25 @@
       );
     });
 
-    // --- KIRIM LAPORAN ---
+    // --- KIRIM LAPORAN BARU / SIMPAN EDIT ---
     document.getElementById("absenForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const notifBox = document.getElementById("notifBox");
       const btnSubmit = document.getElementById("btnSubmit");
       const lat = document.getElementById("latitude").value;
       const lng = document.getElementById("longitude").value;
+      const isEdit = editingRowNumber !== null;
 
-      if (!lat || !lng) return alert("Mohon klik tombol 'Ambil Lokasi' terlebih dahulu.");
-      if (!hasSigned) return alert("Mohon isi tanda tangan siswa terlebih dahulu.");
-      if (!compressedFotoBase64) return alert("Mohon ambil foto bukti mengajar terlebih dahulu.");
+      // Wajibkan foto, lokasi & TTD hanya untuk laporan BARU
+      if (!isEdit) {
+        if (!lat || !lng) return alert("Mohon klik tombol 'Ambil Lokasi' terlebih dahulu.");
+        if (!hasSigned) return alert("Mohon isi tanda tangan siswa terlebih dahulu.");
+        if (!compressedFotoBase64) return alert("Mohon ambil foto bukti mengajar terlebih dahulu.");
+      }
 
       const payload = {
-        action: "absen",
+        action: isEdit ? "edit" : "absen",
+        rowNumber: editingRowNumber,
         namaTutor: currentTutorName,
         pertemuanKe: document.getElementById("pertemuanKe").value.trim(),
         tanggal: document.getElementById("tanggal").value,
@@ -445,12 +521,12 @@
         keterangan: document.getElementById("keterangan").value.trim(),
         latitude: lat,
         longitude: lng,
-        ttdBase64: canvas.toDataURL("image/png"),
+        ttdBase64: hasSigned ? canvas.toDataURL("image/png") : "",
         fotoBase64: compressedFotoBase64
       };
 
       btnSubmit.disabled = true;
-      btnSubmit.textContent = "Sedang Mengirim...";
+      btnSubmit.textContent = isEdit ? "Menyimpan Perubahan..." : "Sedang Mengirim...";
       notifBox.classList.add("hidden");
 
       try {
@@ -461,18 +537,12 @@
         const result = await res.json();
 
         if (result.status === "success") {
-          notifBox.textContent = "Laporan berhasil tersimpan! Cek di tab Riwayat Saya.";
+          const pesan = isEdit
+            ? "Perubahan laporan berhasil diperbarui di Google Sheets!"
+            : "Laporan berhasil tersimpan! Cek di tab Riwayat Saya.";
+          resetKeModeBaru();
+          notifBox.textContent = pesan;
           notifBox.className = "p-3 rounded-lg text-sm text-center font-medium bg-green-100 text-green-800 block";
-          document.getElementById("absenForm").reset();
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          document.getElementById("fotoPreview").classList.add("hidden");
-          document.getElementById("fotoStatus").textContent = "";
-          document.getElementById("lokasiStatus").textContent = "Belum ada lokasi. Klik tombol di atas.";
-          document.getElementById("lokasiStatus").className = "text-xs text-slate-500 mt-2";
-          document.getElementById("latitude").value = "";
-          document.getElementById("longitude").value = "";
-          compressedFotoBase64 = "";
-          hasSigned = false;
         } else {
           throw new Error(result.message || "Terjadi kesalahan");
         }
@@ -481,7 +551,7 @@
         notifBox.className = "p-3 rounded-lg text-sm text-center font-medium bg-red-100 text-red-800 block";
       } finally {
         btnSubmit.disabled = false;
-        btnSubmit.textContent = "Kirim Laporan";
+        btnSubmit.textContent = editingRowNumber !== null ? "Simpan Perubahan" : "Kirim Laporan";
       }
     });
   </script>
